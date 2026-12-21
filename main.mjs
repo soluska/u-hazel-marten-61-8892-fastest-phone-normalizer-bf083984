@@ -55,11 +55,27 @@ const inputName = readdirSync(inputDir).find((name) => name.endsWith(".in"));
 if (inputName) {
   const input = readFileSync(join(inputDir, inputName));
 
-  // Output bound: a valid answer is at most the line length + 2 bytes
-  // ("+" and the newline), INVALID is 8 bytes, and there is at most one
-  // line per input byte plus one. 8 bytes per input byte is safely above
-  // every case; allocUnsafe avoids paying to zero the spare capacity.
-  const output = Buffer.allocUnsafe(input.length * 8 + 16);
+  // Count lines first so the output buffer can be sized tightly instead
+  // of 8 bytes per input byte. A line ends at each LF; a final partial
+  // line without LF adds one more, and an empty file has no lines.
+  let lineCount = 0;
+  for (let i = 0; i < input.length; i++) {
+    if (input[i] === 10) lineCount++;
+  }
+  if (input.length > 0 && input[input.length - 1] !== 10) lineCount++;
+
+  // Output bound, per line including its LF: a valid answer is at most
+  // lineLength + 3 bytes (the bare 10-digit case gains "+1" and the LF;
+  // every other valid case gains at most "+" and the LF, since its
+  // digits are a subset of the line), and INVALID is 8 bytes, which is
+  // at most lineLength + 3 once lineLength >= 5. The worst excess over
+  // the input bytes a line occupies is an empty line: 1 input byte (the
+  // LF) producing 8 output bytes, an excess of 7 (a lone final byte
+  // without LF is the same). So total output is at most
+  // input.length + 7 * lineCount; the +16 keeps a non-empty minimum
+  // allocation for an empty file. allocUnsafe avoids paying to zero
+  // the spare capacity.
+  const output = Buffer.allocUnsafe(input.length + 7 * lineCount + 16);
   let outPos = 0;
 
   // Reused digit store for the current line. A valid number has at most
